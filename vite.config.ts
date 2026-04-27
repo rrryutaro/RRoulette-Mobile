@@ -49,6 +49,9 @@ const APP_VERSION_DISPLAY = IS_DEV
 // GitHub Pages base path. リポジトリ名と一致させる。
 const BASE = '/RRoulette-Mobile/';
 
+// IndexedDB 名 (dev リポジトリ / 公開リポジトリでデータを分離するため別名にする)
+const APP_DB_NAME = 'rroulette-mobile';
+
 export default defineConfig({
   base: BASE,
   define: {
@@ -58,6 +61,7 @@ export default defineConfig({
     __IS_DEV__: JSON.stringify(IS_DEV),
     __GIT_HASH__: JSON.stringify(GIT_HASH),
     __BUILD_TIME__: JSON.stringify(BUILD_TIME),
+    __APP_DB_NAME__: JSON.stringify(APP_DB_NAME),
   },
   resolve: {
     alias: {

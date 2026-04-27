@@ -7,7 +7,8 @@ import { openDB, type IDBPDatabase } from 'idb';
 import type { AppState } from './types';
 import { SCHEMA_VERSION } from './types';
 
-const DB_NAME = 'rroulette-pwa';
+// DB 名はビルド時に vite define で注入 (dev/公開リポジトリで分離するため)
+const DB_NAME = __APP_DB_NAME__;
 const DB_VERSION = 1;
 
 const STORE_META = 'meta';
