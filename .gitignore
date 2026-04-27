@@ -1,0 +1,84 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build output
+dist/
+dist-ssr/
+*.local
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Env
+.env
+.env.local
+.env.*.local
+
+# Cache
+.cache/
+.parcel-cache/
+.eslintcache
+.turbo/
+
+# Test coverage
+coverage/
+.nyc_output/
+
+# Python (tools/)
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# ─────────────────────────────────────────────────────────
+# プライバシー: ローカル限定の情報を GitHub に push しないため
+# ─────────────────────────────────────────────────────────
+
+# Claude Code / AI ツールの設定・セッション・ログ
+.claude/
+.anthropic/
+.cursor/
+.copilot/
+.aider*
+
+# AI とのやりとり保存先（ローカル運用ドキュメント）
+# 既存 RYouTubeLiveTools の Document/AI/ パターンに準じて除外
+Document/AI/
+docs/AI/
+docs/private/
+docs/local/
+ai-notes/
+private/
+scratch/
+
+# ローカルメモ・下書き
+*.local.md
+*.draft.md
+NOTES.md
+TODO.local.md
+
+# OS / バックアップ
+Thumbs.db
+desktop.ini
+*~
+*.bak
+*.tmp
