@@ -3,7 +3,8 @@
 
 import type { SpinSoundKey, WinSoundKey } from './types';
 
-type AnySoundKey = SpinSoundKey | WinSoundKey;
+export type EffectSoundKey = 'confirm' | 'expect' | 'ng';
+type AnySoundKey = SpinSoundKey | WinSoundKey | EffectSoundKey;
 
 const SPIN_FILES: Record<Exclude<SpinSoundKey, 'mute'>, string> = {
   snap: 'tick_snap.wav',
@@ -11,6 +12,15 @@ const SPIN_FILES: Record<Exclude<SpinSoundKey, 'mute'>, string> = {
   drum: 'tick_drum.wav',
   coin: 'tick_coin.wav',
   soft: 'tick_soft.wav',
+};
+
+/** 各演出音は 5 バリエーション (1〜5) を持つ。
+ *  variant 未指定/0 = ランダム抽選、1〜5 = 該当バリエーションを再生 */
+export const EFFECT_VARIANT_COUNT = 5;
+const EFFECT_FILES: Record<EffectSoundKey, string[]> = {
+  confirm: Array.from({ length: EFFECT_VARIANT_COUNT }, (_, i) => `effect_confirm_${i + 1}.wav`),
+  expect:  Array.from({ length: EFFECT_VARIANT_COUNT }, (_, i) => `effect_expect_${i + 1}.wav`),
+  ng:      Array.from({ length: EFFECT_VARIANT_COUNT }, (_, i) => `effect_ng_${i + 1}.wav`),
 };
 
 const WIN_FILES: Record<Exclude<WinSoundKey, 'mute'>, string> = {
@@ -77,6 +87,7 @@ class SoundManager {
     const files = [
       ...Object.values(SPIN_FILES),
       ...Object.values(WIN_FILES),
+      ...Object.values(EFFECT_FILES).flat(),
     ];
     await Promise.all(files.map((f) => this.load(f).catch(() => null)));
   }
@@ -86,6 +97,19 @@ class SoundManager {
     if (key === 'mute' || !this.ctx) return;
     const file = SPIN_FILES[key];
     void this.playFile(file, gain);
+  }
+
+  /** 特殊演出音を再生。variant: 1〜5 (省略/0 はランダム) */
+  playEffect(key: EffectSoundKey, variant?: number, gain = 1): void {
+    const files = EFFECT_FILES[key];
+    if (!files || files.length === 0) return;
+    let idx: number;
+    if (variant && variant >= 1 && variant <= files.length) {
+      idx = variant - 1;
+    } else {
+      idx = Math.floor(Math.random() * files.length);
+    }
+    void this.playFile(files[idx], gain);
   }
 
   /** 当選音を再生。 */

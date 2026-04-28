@@ -5,11 +5,13 @@
 //   - activeRouletteId は必ず roulettes 内に存在
 // すべての mutation 後に enforceInvariants(state) を通すことで担保する。
 
-import type { AppState, Roulette } from './types';
+import type { AppState, RangeValue, Roulette } from './types';
 import {
+  defaultEffectSettings,
   defaultPreferences,
   defaultSettings,
   defaultUi,
+  EFFECT_KEYS,
   makeItem,
   makeRoulette,
   makeSet,
@@ -108,5 +110,57 @@ function enforceRouletteInvariants(r: Roulette): void {
   }
   // 旧スキーマで欠落しているフィールドをデフォルトで補完
   r.settings = { ...defaultSettings(), ...r.settings };
+  // spinEffects の欠落フィールドを補完 (旧データ移行)
+  if (!r.settings.spinEffects) {
+    r.settings.spinEffects = defaultEffectSettings();
+  } else {
+    const def = defaultEffectSettings();
+    r.settings.spinEffects = { ...def, ...r.settings.spinEffects };
+    // 旧キー (charTarget/charExpect/charNg/markerPulse/vibraConfirm) を削除
+    const effectsAny = r.settings.spinEffects.effects as Record<string, unknown>;
+    delete effectsAny.charTarget;
+    delete effectsAny.charExpect;
+    delete effectsAny.charNg;
+    delete effectsAny.markerPulse;
+    delete effectsAny.vibraConfirm;
+    // 新しいキーを補完 + 旧スキーマからの移行
+    for (const key of EFFECT_KEYS) {
+      if (!r.settings.spinEffects.effects[key]) {
+        r.settings.spinEffects.effects[key] = def.effects[key];
+        continue;
+      }
+      const cfg = r.settings.spinEffects.effects[key] as unknown as Record<string, unknown>;
+      const defCfg = def.effects[key];
+      // 旧 probability (number) → probabilityRange (RangeValue)
+      if (typeof cfg.probability === 'number' && !cfg.probabilityRange) {
+        cfg.probabilityRange = defCfg.probabilityRange;
+        delete cfg.probability;
+      }
+      // 旧 timingRatio (number) → timingRange (RangeValue)
+      if (typeof cfg.timingRatio === 'number' && !cfg.timingRange) {
+        const t = cfg.timingRatio as number;
+        cfg.timingRange = { min: Math.max(0, t - 0.10), max: Math.min(1, t + 0.10) };
+        delete cfg.timingRatio;
+      }
+      // 旧 enabledVariants (boolean[]) → selectedVariant (number)。互換: 旧版は全部採用 = ランダム扱い
+      if (Array.isArray(cfg.enabledVariants) && typeof cfg.selectedVariant !== 'number') {
+        cfg.selectedVariant = 0;
+        delete cfg.enabledVariants;
+      }
+      // 補完
+      if (!cfg.probabilityRange || typeof (cfg.probabilityRange as RangeValue).min !== 'number') {
+        cfg.probabilityRange = defCfg.probabilityRange;
+      }
+      if (!cfg.timingRange || typeof (cfg.timingRange as RangeValue).min !== 'number') {
+        cfg.timingRange = defCfg.timingRange;
+      }
+      if (typeof cfg.selectedVariant !== 'number') {
+        cfg.selectedVariant = 0;
+      }
+      // probabilityRandom / timingRandom は v6 以前にはなかったため false で補完
+      if (typeof cfg.probabilityRandom !== 'boolean') cfg.probabilityRandom = false;
+      if (typeof cfg.timingRandom !== 'boolean') cfg.timingRandom = false;
+    }
+  }
   if (typeof r.visible !== 'boolean') r.visible = true;
 }

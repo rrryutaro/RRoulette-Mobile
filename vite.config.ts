@@ -10,7 +10,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // バージョン管理: semver の {MAJOR}.{MINOR}.{PATCH}
 // 開発段階は -dev.{BUILD_NUM} を付与 (BUILD_NUM = git rev-list --count HEAD)
 // リリース時は IS_DEV を false に切り替え
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const IS_DEV = false;
 
 let GIT_HASH = 'nogit';

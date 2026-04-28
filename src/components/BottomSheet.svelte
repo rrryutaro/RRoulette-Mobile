@@ -6,9 +6,11 @@
     title?: string;
     onclose: () => void;
     children: Snippet;
+    /** プレビュー演出再生中などにシートを半透明化して背後を見えるようにする */
+    fadeOut?: boolean;
   }
 
-  let { open, title, onclose, children }: Props = $props();
+  let { open, title, onclose, children, fadeOut = false }: Props = $props();
 
   function handleBackdrop(e: MouseEvent): void {
     if (e.target === e.currentTarget) onclose();
@@ -27,6 +29,7 @@
 {#if open}
   <div
     class="sheet-backdrop"
+    class:fade-out={fadeOut}
     onclick={handleBackdrop}
     role="presentation"
   >
@@ -57,6 +60,15 @@
     align-items: flex-end;
     justify-content: center;
     animation: fade-in 0.18s ease-out;
+    transition: opacity 0.2s ease-out, backdrop-filter 0.2s ease-out;
+  }
+
+  /* プレビュー演出再生中: シートを半透明化して背後の演出を確認可能にする */
+  .sheet-backdrop.fade-out {
+    opacity: 0.12;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    pointer-events: none;
   }
 
   @keyframes fade-in {

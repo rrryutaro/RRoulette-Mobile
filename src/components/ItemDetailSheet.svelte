@@ -1,6 +1,6 @@
 <script lang="ts">
   import BottomSheet from './BottomSheet.svelte';
-  import type { Item, ProbMode } from '../lib/types';
+  import type { Item, ProbMode, SpecialRole } from '../lib/types';
 
   interface Props {
     open: boolean;
@@ -31,6 +31,7 @@
   let useCustomColor = $state(false);
   let customColorValue = $state('#888888');
   let probError = $state<string>('');
+  let specialRole = $state<SpecialRole | undefined>(undefined);
 
   $effect(() => {
     if (open && item) {
@@ -41,6 +42,7 @@
       useCustomColor = !!item.customColor;
       customColorValue = item.customColor || defaultColor || '#888888';
       probError = '';
+      specialRole = item.specialRole;
     }
   });
 
@@ -91,6 +93,7 @@
       probValue: probMode === 'default' ? undefined : probValue,
       splitCount: sc,
       customColor: useCustomColor ? customColorValue : undefined,
+      specialRole,
     };
     onsave(updated);
     onclose();
@@ -171,6 +174,33 @@
         max="10"
         step="1"
       />
+    </section>
+
+    <section class="field">
+      <div class="field-label" id="role-label">特殊演出ロール</div>
+      <div class="seg-group" role="radiogroup" aria-labelledby="role-label">
+        <button
+          class:active={specialRole === undefined}
+          onclick={() => { specialRole = undefined; }}
+          role="radio"
+          aria-checked={specialRole === undefined}
+        >通常</button>
+        <button
+          class="role-target"
+          class:active={specialRole === 'target'}
+          onclick={() => { specialRole = specialRole === 'target' ? undefined : 'target'; }}
+          role="radio"
+          aria-checked={specialRole === 'target'}
+        >⭐ 当てたい</button>
+        <button
+          class="role-avoid"
+          class:active={specialRole === 'avoid'}
+          onclick={() => { specialRole = specialRole === 'avoid' ? undefined : 'avoid'; }}
+          role="radio"
+          aria-checked={specialRole === 'avoid'}
+        >❌ 当てたくない</button>
+      </div>
+      <p class="field-hint">設定すると、当選時に特殊演出が発生します (演出設定で ON にしている場合)</p>
     </section>
 
     <section class="field">
@@ -259,6 +289,16 @@
     color: var(--color-fg);
     box-shadow: var(--shadow-sm);
     font-weight: 700;
+  }
+
+  .seg-group button.role-target.active {
+    background: #fffbe6;
+    color: #b45309;
+  }
+
+  .seg-group button.role-avoid.active {
+    background: #fef2f2;
+    color: #b91c1c;
   }
 
   input[type='number'],

@@ -28,7 +28,8 @@
     const runtime = rt(id);
     switch (runtime.spinPhase) {
       case 'idle':
-        spinRoulette(id);
+        // グリッド表示時は特殊演出を抑制 (シングル表示専用仕様)
+        spinRoulette(id, { suppressEffects: true });
         break;
       case 'spinning':
         // スピン中タップは無効

@@ -12,6 +12,8 @@
   import type { SeqResult, SeqRunState } from './components/SequentialRunSheet.svelte';
   import RouletteManagerSheet from './components/RouletteManagerSheet.svelte';
   import GridView from './components/GridView.svelte';
+  import CharacterEffect from './components/CharacterEffect.svelte';
+  import MiniCharacterEffect from './components/MiniCharacterEffect.svelte';
   import {
     appState,
     initState,
@@ -278,6 +280,14 @@
         s.spinDurationMs,
         s.segmentDirection,
         s.spinDirection,
+        {
+          durationRandomRatio: s.spinDurationRandomRatio,
+          phaseOverrides: s.spinPhaseOverrides,
+          presetProfile: s.spinPresetProfile,
+          phaseRandomize: s.spinPhaseRandomize,
+          presetRandom: s.spinPresetRandom,
+          durationRandom: s.spinDurationRandom,
+        },
       )) {
         resolve({ index: -1, text: '' });
         return;
@@ -462,6 +472,7 @@
         settings={roulette.settings}
         ontap={handleWheelTap}
         onmarkerdrag={handleMarkerDrag}
+        glowVariant={activeRt.effectWheelGlow ? activeRt.effectWheelGlowVariant : null}
       />
 
       <!-- 結果オーバーレイ -->
@@ -475,6 +486,25 @@
           </div>
         </div>
       {/if}
+
+      <!-- 特殊演出: フラッシュ (5 variants) -->
+      {#key `flash-${activeRt.effectFlashVariant}-${activeRt.effectFlash}`}
+        {#if activeRt.effectFlash}
+          <div class="effect-flash flash-v{activeRt.effectFlashVariant}" aria-hidden="true"></div>
+        {/if}
+      {/key}
+
+      <!-- 特殊演出: CHANCE! テキスト (5 variants) -->
+      {#key `chance-${activeRt.effectTextChanceVariant}-${activeRt.effectTextChance}`}
+        {#if activeRt.effectTextChance}
+          <div class="effect-chance chance-v{activeRt.effectTextChanceVariant}" aria-hidden="true">CHANCE!</div>
+        {/if}
+      {/key}
+
+      <!-- ホイール虹色グローは WheelCanvas 内部で描画 (glowVariant prop 経由) -->
+
+      <!-- 特殊演出: ミニキャラ (ホイール中央で動く) -->
+      <MiniCharacterEffect type={activeRt.effectMiniChar} variant={activeRt.effectMiniCharVariant} />
 
       <!-- スピン状態ヒント -->
       {#if spinPhase === 'idle' && displayLayout.segments.length > 0}
@@ -655,6 +685,11 @@
                     {/if}
                   </span>
                 </button>
+                {#if item.specialRole === 'target'}
+                  <span class="role-badge role-target" title="特殊演出: 当てたい">⭐</span>
+                {:else if item.specialRole === 'avoid'}
+                  <span class="role-badge role-avoid" title="特殊演出: 当てたくない">❌</span>
+                {/if}
                 <button
                   class="item-detail-btn"
                   onclick={() => openItemDetail(idx)}
@@ -754,6 +789,9 @@
       if (seqState.phase === 'done') seqState = { phase: 'idle' };
     }}
   />
+<!-- 特殊演出: カットイン (上下黒帯式、全体オーバーレイ) -->
+<CharacterEffect type={activeRt.effectCutInChar} variant={activeRt.effectCutInVariant} />
+
 {/if}
 
 <style>
@@ -1327,4 +1365,167 @@
   .item-detail-btn:active {
     background: var(--color-border);
   }
+
+  /* 項目行の specialRole バッジ (当選回数と⋮の間) */
+  .role-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    font-size: 14px;
+    line-height: 1;
+    border-radius: var(--radius-sm);
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .role-badge.role-target {
+    background: rgba(255, 200, 0, 0.18);
+  }
+
+  .role-badge.role-avoid {
+    background: rgba(255, 80, 80, 0.18);
+  }
+
+  /* ─── 特殊演出オーバーレイ ─── */
+
+  /* ──── フラッシュ 5 バリエーション ──── */
+  .effect-flash {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    z-index: 150;
+    border-radius: inherit;
+  }
+
+  /* V1 ゴールド ラジアル (現状) */
+  @keyframes flash-gold {
+    0%   { opacity: 0; }
+    8%   { opacity: 0.85; }
+    100% { opacity: 0; }
+  }
+  .flash-v1 {
+    background: radial-gradient(circle, rgba(255,215,0,0.92) 0%, rgba(255,120,0,0.55) 100%);
+    animation: flash-gold 0.9s ease-out forwards;
+  }
+
+  /* V2 純白フラッシュ (短く強烈、瞬間) */
+  @keyframes flash-white {
+    0%   { opacity: 0; }
+    5%   { opacity: 1; }
+    20%  { opacity: 0.5; }
+    100% { opacity: 0; }
+  }
+  .flash-v2 {
+    background: rgba(255,255,255,0.95);
+    animation: flash-white 0.5s ease-out forwards;
+  }
+
+  /* V3 赤フラッシュ (緊急感) */
+  @keyframes flash-red {
+    0%   { opacity: 0; }
+    10%  { opacity: 0.85; }
+    100% { opacity: 0; }
+  }
+  .flash-v3 {
+    background: radial-gradient(circle, rgba(255,30,30,0.95) 0%, rgba(180,0,0,0.6) 100%);
+    animation: flash-red 0.9s ease-out forwards;
+  }
+
+  /* V4 虹色フラッシュ (色相回転) */
+  @keyframes flash-rainbow {
+    0%   { opacity: 0; filter: hue-rotate(0deg); }
+    10%  { opacity: 0.85; filter: hue-rotate(0deg); }
+    100% { opacity: 0; filter: hue-rotate(360deg); }
+  }
+  .flash-v4 {
+    background: radial-gradient(circle, rgba(255,80,80,0.85) 0%, rgba(255,255,80,0.4) 100%);
+    animation: flash-rainbow 1.0s ease-out forwards;
+  }
+
+  /* V5 パルス (2回点滅) */
+  @keyframes flash-pulse {
+    0%, 30%, 60%, 100% { opacity: 0; }
+    10%, 40%           { opacity: 0.85; }
+  }
+  .flash-v5 {
+    background: radial-gradient(circle, rgba(255,200,0,0.92) 0%, rgba(255,80,0,0.5) 100%);
+    animation: flash-pulse 1.0s linear forwards;
+  }
+
+  /* ──── CHANCE! テキスト 5 バリエーション ──── */
+  .effect-chance {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    font-size: clamp(36px, 10vw, 56px);
+    font-weight: 900;
+    color: #ffd700;
+    text-shadow: 0 0 18px #ff6600, 2px 2px 0 #000, -1px -1px 0 #000;
+    letter-spacing: 0.06em;
+    pointer-events: none;
+    z-index: 160;
+    white-space: nowrap;
+    will-change: transform, opacity;
+  }
+
+  /* V1 ポップアップ (現状) */
+  @keyframes chance-pop {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+    18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    30%  { transform: translate(-50%, -50%) scale(1); }
+    72%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.85) translateY(-24px); }
+  }
+  .chance-v1 { animation: chance-pop 1.6s ease-out forwards; }
+
+  /* V2 上から落下 */
+  @keyframes chance-drop {
+    0%   { opacity: 0; transform: translate(-50%, -200%) scale(1.3); }
+    25%  { opacity: 1; transform: translate(-50%, -42%) scale(0.9); }
+    35%  { transform: translate(-50%, -50%) scale(1.1); }
+    45%  { transform: translate(-50%, -50%) scale(1); }
+    80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.6); }
+  }
+  .chance-v2 { animation: chance-drop 1.6s cubic-bezier(0.4, 0, 0.4, 1) forwards; }
+
+  /* V3 振動シェイク */
+  @keyframes chance-shake {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+    15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.2); }
+    18%  { transform: translate(-52%, -50%) scale(1); }
+    21%  { transform: translate(-48%, -50%) scale(1); }
+    24%  { transform: translate(-52%, -50%) scale(1); }
+    27%  { transform: translate(-48%, -50%) scale(1); }
+    30%  { transform: translate(-50%, -50%) scale(1); }
+    80%  { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+  }
+  .chance-v3 { animation: chance-shake 1.6s ease-out forwards; }
+
+  /* V4 拡大グロー */
+  @keyframes chance-glow {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0); text-shadow: 0 0 0 transparent; }
+    25%  { opacity: 1; transform: translate(-50%, -50%) scale(1.3);
+           text-shadow: 0 0 30px #ffaa00, 0 0 60px #ff6600, 2px 2px 0 #000; }
+    40%  { transform: translate(-50%, -50%) scale(1); }
+    75%  { opacity: 1; transform: translate(-50%, -50%) scale(1.1);
+           text-shadow: 0 0 40px #ffd700, 0 0 80px #ff8800, 2px 2px 0 #000; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
+  }
+  .chance-v4 { animation: chance-glow 1.7s ease-in-out forwards; }
+
+  /* V5 横スライドイン (左から飛び込み) */
+  @keyframes chance-slide {
+    0%   { opacity: 0; transform: translate(-300%, -50%) scale(0.7) skewX(-30deg); }
+    25%  { opacity: 1; transform: translate(-50%, -50%) scale(1.15) skewX(0); }
+    35%  { transform: translate(-50%, -50%) scale(1) skewX(0); }
+    75%  { opacity: 1; transform: translate(-50%, -50%) scale(1) skewX(0); }
+    100% { opacity: 0; transform: translate(200%, -50%) scale(0.7) skewX(30deg); }
+  }
+  .chance-v5 { animation: chance-slide 1.6s cubic-bezier(0.3, 0.7, 0.4, 1) forwards; }
+
+  /* ホイール虹色グローは WheelCanvas 内で Canvas 描画されるため CSS なし */
 </style>

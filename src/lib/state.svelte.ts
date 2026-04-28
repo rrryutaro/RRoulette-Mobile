@@ -7,7 +7,7 @@
 //
 // 状態変更後は persister.markDirty() が自動的に呼ばれる（mutation ヘルパ経由）。
 
-import type { AppPreferences, AppState, Item, ItemSet, Roulette, RouletteId, SetId, ThemeMode } from './types';
+import type { AppPreferences, AppState, EffectKey, Item, ItemSet, Roulette, RouletteId, SetId, SpinEffectSettings, ThemeMode } from './types';
 import { makeInitialAppState, makeItem, makeRoulette, makeSet } from './defaults';
 import { enforceInvariants } from './invariants';
 import { loadState } from './db';
@@ -15,7 +15,14 @@ import { createPersister, type Persister } from './persistence';
 import { SpinEngine, type SpinPhase } from './spinEngine';
 import { buildLayoutForSet, generateRandomSplitOrder } from './wheelLayout';
 import { soundManager } from './soundManager';
+import { EffectScheduler } from './effectScheduler';
 import { uuid } from './uuid';
+
+/** CharacterEffect / MiniCharacterEffect に渡すキャラ種別 */
+export type CharType = 'dragon' | 'rabbit' | 'ghost';
+
+/** 永続化しないグローバル UI 状態 (プレビュー再生中フラグ等) */
+export const transientState = $state({ effectPreviewActive: false });
 
 // ─────────────────────────────────────────────────────────
 //  リアクティブ状態
@@ -115,7 +122,98 @@ export class RouletteRuntime {
   spinPhase = $state<SpinPhase>('idle');
   winnerText = $state('');
   winnerVisible = $state(false);
+
+  // 演出フラグ (App.svelte が読んで視覚効果を制御)
+  // 各演出は variant (1〜5) で見た目/動きを切り替える
+  effectFlash = $state(false);
+  effectFlashVariant = $state(1);
+  effectTextChance = $state(false);
+  effectTextChanceVariant = $state(1);
+  effectWheelGlow = $state(false);
+  effectWheelGlowVariant = $state(1);
+  // ミニキャラ (ホイール周辺、ホイール幅 1/4)
+  effectMiniChar = $state<CharType | null>(null);
+  effectMiniCharVariant = $state(1);
+  // カットイン (上下黒帯式、画面中央高さ)
+  effectCutInChar = $state<CharType | null>(null);
+  effectCutInVariant = $state(1);
+
   engine: SpinEngine;
+  private scheduler = new EffectScheduler();
+
+  /** 各 EffectKey の発火コールバック (scheduler 用 + previewEffect 用に共有)
+   *  variant: 1〜5 で固定再生、省略/0/undefined でランダム抽選 (1〜5) */
+  private effectCallbacks(variant?: number) {
+    /** variant 解決: 0/undefined ならランダム 1〜5 */
+    const v = (): number => (variant && variant >= 1 && variant <= 5)
+      ? variant
+      : 1 + Math.floor(Math.random() * 5);
+    return {
+      soundConfirm:    () => soundManager.playEffect('confirm', variant),
+      soundExpect:     () => soundManager.playEffect('expect', variant),
+      soundNgConfirm:  () => soundManager.playEffect('ng', variant),
+      miniCharTarget:  () => this.fireMiniChar('dragon', v()),
+      miniCharExpect:  () => this.fireMiniChar('rabbit', v()),
+      miniCharNg:      () => this.fireMiniChar('ghost', v()),
+      cutInTarget:     () => this.fireCutIn('dragon', v()),
+      cutInExpect:     () => this.fireCutIn('rabbit', v()),
+      cutInNg:         () => this.fireCutIn('ghost', v()),
+      flashConfirm: () => {
+        this.effectFlashVariant = v();
+        this.effectFlash = true;
+        setTimeout(() => { this.effectFlash = false; }, 1100);
+      },
+      wheelGlow: () => {
+        this.effectWheelGlowVariant = v();
+        this.effectWheelGlow = true;
+        setTimeout(() => { this.effectWheelGlow = false; }, 1800);
+      },
+      textChance: () => {
+        this.effectTextChanceVariant = v();
+        this.effectTextChance = true;
+        setTimeout(() => { this.effectTextChance = false; }, 1800);
+      },
+    };
+  }
+
+  private fireMiniChar(t: CharType, variant: number): void {
+    this.effectMiniCharVariant = variant;
+    this.effectMiniChar = t;
+    setTimeout(() => { if (this.effectMiniChar === t) this.effectMiniChar = null; }, 2000);
+  }
+
+  private fireCutIn(t: CharType, variant: number): void {
+    this.effectCutInVariant = variant;
+    this.effectCutInChar = t;
+    setTimeout(() => { if (this.effectCutInChar === t) this.effectCutInChar = null; }, 1800);
+  }
+
+  scheduleEffects(
+    winnerRole: 'target' | 'avoid' | undefined,
+    settings: SpinEffectSettings,
+    totalMs: number,
+  ): void {
+    // factory: 抽選後の variant を受け取って bake-in したコールバック群を返す
+    this.scheduler.schedule(winnerRole, settings, totalMs, (v) => this.effectCallbacks(v));
+  }
+
+  /** 設定画面の試聴用: variant 1〜5 で固定発火、0/undefined なら 1〜5 ランダム */
+  previewEffect(key: EffectKey, variant?: number): void {
+    const v = (variant && variant >= 1 && variant <= 5)
+      ? variant
+      : 1 + Math.floor(Math.random() * 5);
+    const cb = this.effectCallbacks(v)[key];
+    if (cb) cb();
+  }
+
+  cancelEffects(): void {
+    this.scheduler.cancel();
+    this.effectFlash = false;
+    this.effectTextChance = false;
+    this.effectWheelGlow = false;
+    this.effectMiniChar = null;
+    this.effectCutInChar = null;
+  }
 
   constructor(public id: RouletteId) {
     this.engine = new SpinEngine({
@@ -170,8 +268,10 @@ function cleanupRuntime(id: RouletteId): void {
   }
 }
 
-/** 指定ルーレットを 1 回スピン開始。idle 状態でなければ false を返す。 */
-export function spinRoulette(id: RouletteId): boolean {
+/** 指定ルーレットを 1 回スピン開始。idle 状態でなければ false を返す。
+ *  options.suppressEffects = true で特殊演出を抑制 (グリッド表示時に使用)。
+ *  特殊演出はシングル (詳細) 表示時のみ動作する仕様。 */
+export function spinRoulette(id: RouletteId, options: { suppressEffects?: boolean } = {}): boolean {
   const r = appState.roulettes.find((x) => x.id === id);
   if (!r) return false;
   const runtime = rt(id);
@@ -191,17 +291,28 @@ export function spinRoulette(id: RouletteId): boolean {
 
   runtime.winnerVisible = false;
   runtime.winnerText = '';
-  if (
-    runtime.engine.start(
-      layout,
-      r.settings.markerPosition,
-      r.settings.markerAngleDeg,
-      r.settings.spinDurationMs,
-      r.settings.segmentDirection,
-      r.settings.spinDirection,
-    )
-  ) {
+  const startResult = runtime.engine.start(
+    layout,
+    r.settings.markerPosition,
+    r.settings.markerAngleDeg,
+    r.settings.spinDurationMs,
+    r.settings.segmentDirection,
+    r.settings.spinDirection,
+    {
+      durationRandomRatio: r.settings.spinDurationRandomRatio,
+      phaseOverrides: r.settings.spinPhaseOverrides,
+      presetProfile: r.settings.spinPresetProfile,
+      phaseRandomize: r.settings.spinPhaseRandomize,
+      presetRandom: r.settings.spinPresetRandom,
+      durationRandom: r.settings.spinDurationRandom,
+    },
+  );
+  if (startResult !== false) {
     runtime.spinPhase = 'spinning';
+    if (!options.suppressEffects) {
+      const winnerRole = set.items[startResult.winnerItemIdx]?.specialRole;
+      runtime.scheduleEffects(winnerRole, r.settings.spinEffects, startResult.totalMs);
+    }
     return true;
   }
   return false;
@@ -218,20 +329,42 @@ function shuffleSetForCurrent(setId: SetId): void {
   notifyChange();
 }
 
-/** すべての visible なルーレットを同時にスピン開始。
- *  'done' 状態 (結果オーバーレイ表示中) のものは dismiss してから再スピン。 */
+/** すべての visible なルーレットを同時にスピン開始 (グリッド表示用)。
+ *  'done' 状態 (結果オーバーレイ表示中) のものは dismiss してから再スピン。
+ *  特殊演出はシングル表示専用なのでこちらでは抑制する。 */
 export function spinAll(): void {
   for (const r of appState.roulettes) {
     if (!r.visible) continue;
     const runtime = rt(r.id);
     if (runtime.spinPhase === 'done') dismissResult(r.id);
-    spinRoulette(r.id);
+    spinRoulette(r.id, { suppressEffects: true });
   }
+}
+
+/** 視覚演出を伴う EffectKey (プレビュー時に設定シートを半透明化する対象) */
+const VISUAL_EFFECT_KEYS = new Set<EffectKey>([
+  'miniCharTarget', 'miniCharExpect', 'miniCharNg',
+  'cutInTarget', 'cutInExpect', 'cutInNg',
+  'flashConfirm', 'wheelGlow', 'textChance',
+]);
+
+/** 設定画面で各演出を試聴するためのプレビュー発火。
+ *  音系: 即時再生 (シート維持)
+ *  視覚演出: 設定シートを半透明化して背後を視認可能に (約 2.4 秒)
+ *  variant: 1〜5 = 固定バリエーション、省略/0 = 1〜5 ランダム */
+export function previewEffect(id: RouletteId, key: EffectKey, variant?: number): void {
+  const runtime = rt(id);
+  if (VISUAL_EFFECT_KEYS.has(key)) {
+    transientState.effectPreviewActive = true;
+    setTimeout(() => { transientState.effectPreviewActive = false; }, 2400);
+  }
+  runtime.previewEffect(key, variant);
 }
 
 /** ルーレットの spinPhase を idle に戻す (結果オーバーレイを閉じる) */
 export function dismissResult(id: RouletteId): void {
   const runtime = rt(id);
+  runtime.cancelEffects();
   runtime.winnerVisible = false;
   runtime.winnerText = '';
   runtime.engine.reset();

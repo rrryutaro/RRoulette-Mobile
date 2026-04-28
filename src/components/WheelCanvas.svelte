@@ -13,15 +13,22 @@
     ontap?: () => void;
     /** マーカーをドラッグして角度変更 (deg, 12時=0, CW正) */
     onmarkerdrag?: (deg: number) => void;
+    /** ホイール外周リングを発光させる演出 variant (1〜5)。null/undefined で無効。
+     *  非 null の間は内部 RAF で再描画される。 */
+    glowVariant?: number | null;
   }
 
-  let { layout, rotation, settings, ontap, onmarkerdrag }: Props = $props();
+  let { layout, rotation, settings, ontap, onmarkerdrag, glowVariant = null }: Props = $props();
   let dragging = $state(false);
 
   let canvas = $state<HTMLCanvasElement | undefined>(undefined);
   let container = $state<HTMLDivElement | undefined>(undefined);
   let size = $state(0);
   let observer: ResizeObserver | undefined;
+  // glow ring 用 RAF 状態
+  let glowRafId: number | null = null;
+  let glowStartTime = 0;
+  const GLOW_DURATION_MS = 1800;
 
   // --- ResizeObserver ---
   $effect(() => {
@@ -49,7 +56,38 @@
     drawWheel(c, wl, rot, s, sz);
   });
 
-  onDestroy(() => observer?.disconnect());
+  // --- glow 演出: variant が立つたびに RAF ループを起動して時間に応じた描画 ---
+  $effect(() => {
+    const v = glowVariant;
+    if (!canvas || size <= 0) return;
+    if (v && v >= 1 && v <= 5) {
+      glowStartTime = performance.now();
+      const tick = () => {
+        if (!canvas) return;
+        drawWheel(canvas, layout, rotation, settings, size);
+        const elapsed = performance.now() - glowStartTime;
+        if (elapsed < GLOW_DURATION_MS && glowVariant) {
+          glowRafId = requestAnimationFrame(tick);
+        } else {
+          glowRafId = null;
+          // glow 終了後も通常状態を再描画
+          if (canvas) drawWheel(canvas, layout, rotation, settings, size);
+        }
+      };
+      glowRafId = requestAnimationFrame(tick);
+      return () => {
+        if (glowRafId !== null) {
+          cancelAnimationFrame(glowRafId);
+          glowRafId = null;
+        }
+      };
+    }
+  });
+
+  onDestroy(() => {
+    observer?.disconnect();
+    if (glowRafId !== null) cancelAnimationFrame(glowRafId);
+  });
 
   // ─────────────────────────────────────────────────────────
   //  描画
@@ -97,6 +135,106 @@
     drawCenter(ctx, cx, cy, innerR);
     drawOuterRing(ctx, cx, cy, R);
     drawMarker(ctx, cx, cy, R, s, mSize);
+    // ホイール外周リングのグロー演出 (glowVariant が立っている間)
+    if (glowVariant && glowVariant >= 1 && glowVariant <= 5) {
+      const elapsed = performance.now() - glowStartTime;
+      const t = Math.max(0, Math.min(1, elapsed / GLOW_DURATION_MS));
+      drawGlowRing(ctx, cx, cy, R, glowVariant, t);
+    }
+  }
+
+  /** ホイール外周枠 (Canvas 内最外円、半径 R) を発光させる演出。
+   *  ポインター (マーカー) は外側に別途描画されるため、本リングはホイール円のみを強調する。
+   *  variant 1: 虹色循環 / 2: ゴールド単色脈動 / 3: 2回点滅 / 4: 6色回転 / 5: ピンク紫シマー */
+  function drawGlowRing(
+    ctx: CanvasRenderingContext2D,
+    cx: number, cy: number, R: number,
+    variant: number, t: number,
+  ): void {
+    // フェード: 0-15% で立ち上がり、85-100% でフェードアウト
+    const fade = (t < 0.15) ? (t / 0.15)
+              : (t > 0.85) ? ((1 - t) / 0.15)
+              : 1;
+    if (fade <= 0) return;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+
+    switch (variant) {
+      case 1: { // 虹色循環: HSL の hue を時間で回す
+        const hue = (t * 360 * 1.2) % 360;
+        const color = `hsl(${hue}, 100%, 55%)`;
+        ctx.strokeStyle = color;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = (18 + Math.sin(t * Math.PI * 2) * 8) * fade;
+        ctx.lineWidth = 5 + Math.sin(t * Math.PI) * 3;
+        ctx.globalAlpha = 0.95 * fade;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 2: { // ゴールド単色脈動
+        const intensity = 0.7 + 0.3 * Math.sin(t * Math.PI * 2);
+        ctx.strokeStyle = `hsl(45, 100%, 55%)`;
+        ctx.shadowColor = '#ffaa00';
+        ctx.shadowBlur = (20 + intensity * 14) * fade;
+        ctx.lineWidth = 6 + intensity * 2;
+        ctx.globalAlpha = (0.6 + intensity * 0.4) * fade;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+      case 3: { // 2 回点滅 (赤系)
+        const blink1 = Math.max(0, 1 - Math.abs(t - 0.20) / 0.13);
+        const blink2 = Math.max(0, 1 - Math.abs(t - 0.55) / 0.13);
+        const intensity = Math.max(blink1, blink2);
+        if (intensity > 0.05) {
+          ctx.strokeStyle = `rgba(255, 80, 80, ${intensity})`;
+          ctx.shadowColor = '#ff5050';
+          ctx.shadowBlur = 28 * intensity;
+          ctx.lineWidth = 6;
+          ctx.globalAlpha = fade;
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 4: { // 6 セグメント回転 (虹色)
+        const rot = t * Math.PI * 2 * 1.5;
+        const colors = ['#ff5050', '#ffaa28', '#fff03c', '#50dc50', '#3ca0ff', '#b450ff'];
+        ctx.lineWidth = 5;
+        ctx.shadowBlur = 14 * fade;
+        ctx.globalAlpha = fade;
+        for (let i = 0; i < 6; i++) {
+          const startAngle = rot + (i / 6) * Math.PI * 2;
+          const endAngle = startAngle + Math.PI * 2 / 6 + 0.02;
+          ctx.strokeStyle = colors[i];
+          ctx.shadowColor = colors[i];
+          ctx.beginPath();
+          ctx.arc(cx, cy, R, startAngle, endAngle);
+          ctx.stroke();
+        }
+        break;
+      }
+      case 5: { // ピンク紫シマー
+        const hue = 300 + 30 * Math.sin(t * Math.PI * 8);
+        const intensity = 0.7 + 0.3 * Math.sin(t * Math.PI * 5);
+        ctx.strokeStyle = `hsl(${hue}, 100%, 65%)`;
+        ctx.shadowColor = '#ff80c0';
+        ctx.shadowBlur = (20 + intensity * 16) * fade;
+        ctx.lineWidth = 5 + intensity * 2;
+        ctx.globalAlpha = intensity * fade;
+        ctx.beginPath();
+        ctx.arc(cx, cy, R, 0, Math.PI * 2);
+        ctx.stroke();
+        break;
+      }
+    }
+
+    ctx.restore();
   }
 
   function drawEmptyWheel(

@@ -380,16 +380,26 @@ export function buildShuffledLayout(items: Item[]): WheelLayout {
   return buildLayout(shuffled);
 }
 
-/** 重み付きランダムで勝利セグメントインデックスを選ぶ。 */
-export function pickWinnerIndex(segments: WheelSegment[]): number {
+/** 累積確率分布を一様乱数 U ∈ [0,1) で逆引きして勝利セグメントを決める。
+ *  シード保存方式: 同じ U を保持しておけば、確率変動後も同じ U で再計算可能。
+ *  確率不変なら結果も不変、変動した場合は U が累積分布の境界をまたいだ時のみ結果が変化。
+ */
+export function pickWinnerWithSample(segments: WheelSegment[], U: number): number {
+  if (segments.length === 0) return 0;
   const sizes = segments.map((s) => s.endAngle - s.startAngle);
   const total = sizes.reduce((a, b) => a + b, 0);
-  let r = Math.random() * total;
+  if (total <= 0) return 0;
+  let r = U * total;
   for (let i = 0; i < sizes.length; i++) {
     r -= sizes[i];
     if (r <= 0) return i;
   }
   return segments.length - 1;
+}
+
+/** 重み付きランダムで勝利セグメントインデックスを選ぶ (内部で乱数生成)。 */
+export function pickWinnerIndex(segments: WheelSegment[]): number {
+  return pickWinnerWithSample(segments, Math.random());
 }
 
 /** マーカー位置 → Canvas 座標系の角度 (0 = 3時方向) */
